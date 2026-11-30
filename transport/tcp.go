@@ -257,13 +257,11 @@ func (t *TCPTransport) readConnection(conn *TCPConnection, raddr string, handler
 			continue
 		}
 
-		// Check is keep alive
-		if len(data) <= 4 {
-			//One or 2 CRLF
-			if len(bytes.Trim(data, "\r\n")) == 0 {
-				t.log.Debug("Keep alive CRLF received")
-				continue
-			}
+		// A CRLF keepalive only comes between messages. Inside one, the same
+		// bytes can be the end of its headers.
+		if !partial && len(data) <= 4 && len(bytes.Trim(data, "\r\n")) == 0 {
+			t.log.Debug("Keep alive CRLF received")
+			continue
 		}
 
 		// TODO fallback to parseFull if message size limit is set
