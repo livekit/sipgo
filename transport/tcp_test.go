@@ -496,3 +496,63 @@ func TestFramingErrorLevel(t *testing.T) {
 		}
 	}
 }
+
+// sendChunks writes each chunk as its own read and returns the Call-IDs of the
+// messages delivered, and whether the connection is still open.
+func sendChunks(t *testing.T, chunks ...string) ([]string, bool) {
+	t.Helper()
+	tr := NewTCPTransport(slog.New(slog.NewTextHandler(io.Discard, nil)), sipgo.NewParser(), nil)
+	local, remote := net.Pipe()
+
+	msgs := make(chan sipgo.Message, len(chunks))
+	tr.initConnection(local, "10.2.2.2:5060", 1, func(msg sipgo.Message) { msgs <- msg })
+	defer func() {
+		remote.Close()
+		require.Eventually(t, func() bool { return tr.pool.Size() == 0 }, 2*time.Second, 5*time.Millisecond)
+		tr.Close()
+	}()
+
+	for _, c := range chunks {
+		if _, err := remote.Write([]byte(c)); err != nil {
+			// The read loop closed the connection.
+			break
+		}
+	}
+
+	var ids []string
+	for {
+		select {
+		case msg := <-msgs:
+			ids = append(ids, msg.CallID().Value())
+		case <-time.After(200 * time.Millisecond):
+			return ids, tr.pool.Size() == 1
+		}
+	}
+}
+
+// CR and LF bytes that end a message are part of it, even when they arrive in
+// a read small enough to look like a keepalive.
+func TestReadConnectionKeepsCRLFInsideMessage(t *testing.T) {
+	first := invite("FIRST", 0)
+	second := invite("SECOND", 0)
+	for _, tc := range []struct {
+		name string
+		tail int
+	}{
+		{name: "lone LF", tail: 1},
+		{name: "blank line", tail: 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cut := len(first) - tc.tail
+			ids, open := sendChunks(t, first[:cut], first[cut:], second)
+			require.Equal(t, []string{"FIRST", "SECOND"}, ids)
+			require.True(t, open, "connection was closed")
+		})
+	}
+}
+
+func TestReadConnectionDropsKeepaliveBetweenMessages(t *testing.T) {
+	ids, open := sendChunks(t, invite("FIRST", 0), "\r\n\r\n", invite("SECOND", 0))
+	require.Equal(t, []string{"FIRST", "SECOND"}, ids)
+	require.True(t, open, "connection was closed")
+}
