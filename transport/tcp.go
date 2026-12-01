@@ -37,6 +37,7 @@ type TCPTransport struct {
 	transport string
 	parser    *sipgo.Parser
 	log       *slog.Logger
+	hook      MessageFn
 
 	pool *ConnectionPool
 }
@@ -161,6 +162,7 @@ func (t *TCPTransport) initConnection(conn net.Conn, addr string, refs int, hand
 // This should performe better to avoid any interface allocation
 func (t *TCPTransport) readConnection(conn *TCPConnection, raddr string, handler sip.MessageHandler) {
 	buf := make([]byte, transportBufferSize)
+	handler = withMessageHook(t.hook, conn.LocalAddr(), handler)
 
 	connectionOpened.WithLabelValues(t.Network()).Inc()
 	connectionsOpen.WithLabelValues(t.Network()).Inc()

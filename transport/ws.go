@@ -33,6 +33,7 @@ type WSTransport struct {
 
 	pool   *ConnectionPool
 	dialer ws.Dialer
+	hook   MessageFn
 }
 
 func NewWSTransport(log *slog.Logger, par *sipgo.Parser) *WSTransport {
@@ -126,6 +127,7 @@ func (t *WSTransport) initConnection(conn net.Conn, addr string, clientSide bool
 // This should performe better to avoid any interface allocation
 func (t *WSTransport) readConnection(conn *WSConnection, raddr string, handler sip.MessageHandler) {
 	buf := make([]byte, transportBufferSize)
+	handler = withMessageHook(t.hook, conn.LocalAddr(), handler)
 
 	connectionOpened.WithLabelValues(t.Network()).Inc()
 	connectionsOpen.WithLabelValues(t.Network()).Inc()
