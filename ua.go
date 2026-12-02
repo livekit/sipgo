@@ -23,6 +23,7 @@ type UserAgent struct {
 	tx          *transaction.Layer
 
 	ignoreViaAddr bool
+	messageHook   transport.MessageFn
 }
 
 type UserAgentOption func(s *UserAgent) error
@@ -88,6 +89,20 @@ func WithUserAgentIgnoreViaAddr() UserAgentOption {
 	}
 }
 
+// MessageHook is called for every message read from a connection, before it is
+// handled. See transport.MessageHook.
+type MessageHook = transport.MessageFn
+
+// WithUserAgentMessageHook calls h for every message read by the transport
+// layer, with the local address of the socket it arrived on, before the message
+// reaches the transaction layer or any handler.
+func WithUserAgentMessageHook(h MessageHook) UserAgentOption {
+	return func(s *UserAgent) error {
+		s.messageHook = h
+		return nil
+	}
+}
+
 // NewUA creates User Agent
 // User Agent will create transport and transaction layer
 // Check options for customizing user agent
@@ -116,6 +131,9 @@ func NewUA(options ...UserAgentOption) (*UserAgent, error) {
 
 	// TODO export parser to be configurable
 	ua.tp = transport.NewLayer(ua.log, ua.dnsResolver, sipgo.NewParser(), ua.tcpConfig, ua.tlsConfig)
+	if ua.messageHook != nil {
+		ua.tp.SetMessageHook(ua.messageHook)
+	}
 	ua.tx = transaction.NewLayer(ua.log, ua.tp)
 	if ua.ignoreViaAddr {
 		ua.tx.IgnoreViaAddr()

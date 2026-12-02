@@ -115,6 +115,16 @@ func NewLayer(
 	return l
 }
 
+// SetMessageHook sets a hook called for every message read by any transport,
+// with the local address it arrived on.
+func (l *Layer) SetMessageHook(h MessageFn) {
+	l.udp.hook = h
+	l.tcp.hook = h
+	l.tls.hook = h
+	l.ws.hook = h
+	l.wss.hook = h
+}
+
 // OnMessage is main function which will be called on any new message by transport layer
 func (l *Layer) OnMessage(h sip.MessageHandler) {
 	// if l.handler != nil {

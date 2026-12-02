@@ -36,6 +36,22 @@ const (
 	TransportFixedLengthMessage uint16 = 0
 )
 
+// MessageFn is called for every message read from a connection, before the
+// message is handled. local is the local address of the socket the message
+// arrived on.
+type MessageFn func(msg sip.Message, local net.Addr)
+
+// withMessageHook returns handler, preceded by hook for messages read on local.
+func withMessageHook(hook MessageFn, local net.Addr, handler sip.MessageHandler) sip.MessageHandler {
+	if hook == nil {
+		return handler
+	}
+	return func(msg sip.Message) {
+		hook(msg, local)
+		handler(msg)
+	}
+}
+
 // Protocol implements network specific features.
 type Transport interface {
 	Network() string

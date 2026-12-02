@@ -32,6 +32,7 @@ type UDPTransport struct {
 	pool      *ConnectionPool
 	mu        sync.Mutex
 	listeners []*UDPConnection
+	hook      MessageFn
 
 	log *slog.Logger
 }
@@ -148,6 +149,7 @@ func (t *UDPTransport) CreateConnection(laddr Addr, host string, raddr Addr, han
 
 func (t *UDPTransport) readConnection(conn *UDPConnection, handler sip.MessageHandler) {
 	buf := make([]byte, transportBufferSize)
+	handler = withMessageHook(t.hook, conn.LocalAddr(), handler)
 	defer conn.Close()
 	for {
 		num, raddr, err := conn.ReadFrom(buf)
@@ -171,6 +173,7 @@ func (t *UDPTransport) readConnection(conn *UDPConnection, handler sip.MessageHa
 
 func (t *UDPTransport) readConnectedConnection(conn *UDPConnection, handler sip.MessageHandler) {
 	buf := make([]byte, transportBufferSize)
+	handler = withMessageHook(t.hook, conn.LocalAddr(), handler)
 	raddr := conn.raddr.String()
 	defer t.pool.CloseAndDelete(t.log, conn, raddr)
 
@@ -199,6 +202,7 @@ func (t *UDPTransport) readConnectedConnection(conn *UDPConnection, handler sip.
 // For now no usage, but leaving here
 func (t *UDPTransport) readUDPConn(conn *net.UDPConn, handler sip.MessageHandler) {
 	buf := make([]byte, transportBufferSize)
+	handler = withMessageHook(t.hook, conn.LocalAddr(), handler)
 	defer conn.Close()
 
 	for {
