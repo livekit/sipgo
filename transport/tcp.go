@@ -80,7 +80,7 @@ func (t *TCPTransport) Serve(l net.Listener, handler sip.MessageHandler) error {
 			return err
 		}
 
-		t.initConnection(conn, conn.RemoteAddr().String(), 1, handler)
+		t.initConnection(conn, conn.RemoteAddr().String(), 1, false, "", handler)
 	}
 }
 
@@ -112,10 +112,10 @@ func (t *TCPTransport) CreateConnection(laddr Addr, host string, raddr Addr, han
 		IP:   raddr.IP,
 		Port: raddr.Port,
 	}
-	return t.createConnection(traddr, handler)
+	return t.createConnection(host, traddr, handler)
 }
 
-func (t *TCPTransport) createConnection(raddr *net.TCPAddr, handler sip.MessageHandler) (Connection, error) {
+func (t *TCPTransport) createConnection(host string, raddr *net.TCPAddr, handler sip.MessageHandler) (Connection, error) {
 	addr := raddr.String()
 	t.log.Debug("Dialing new connection", "raddr", addr)
 
@@ -137,13 +137,13 @@ func (t *TCPTransport) createConnection(raddr *net.TCPAddr, handler sip.MessageH
 	// 	return nil, fmt.Errorf("%s keepalive period err=%w", t, err)
 	// }
 
-	c := t.initConnection(conn, addr, 2, handler)
+	c := t.initConnection(conn, addr, 2, true, host, handler)
 	return c, nil
 }
 
 // initConnection pools conn with refs references: 1 for the pool, plus 1 for
-// the caller when it dialed.
-func (t *TCPTransport) initConnection(conn net.Conn, addr string, refs int, handler sip.MessageHandler) Connection {
+// the caller when it dialed. host is what a dialed conn was created for.
+func (t *TCPTransport) initConnection(conn net.Conn, addr string, refs int, dialed bool, host string, handler sip.MessageHandler) Connection {
 	// // conn.SetKeepAlive(true)
 	// conn.SetKeepAlivePeriod(3 * time.Second)
 
@@ -155,14 +155,15 @@ func (t *TCPTransport) initConnection(conn net.Conn, addr string, refs int, hand
 	}
 	c.drop = func() { t.pool.CloseAndDelete(t.log, c, addr) }
 	t.pool.Add(addr, c)
-	go t.readConnection(c, addr, handler)
+	info := ConnInfo{Local: conn.LocalAddr(), Remote: conn.RemoteAddr(), Dialed: dialed, Host: host}
+	go t.readConnection(c, addr, info, handler)
 	return c
 }
 
 // This should performe better to avoid any interface allocation
-func (t *TCPTransport) readConnection(conn *TCPConnection, raddr string, handler sip.MessageHandler) {
+func (t *TCPTransport) readConnection(conn *TCPConnection, raddr string, info ConnInfo, handler sip.MessageHandler) {
 	buf := make([]byte, transportBufferSize)
-	handler = withMessageHook(t.hook, conn.LocalAddr(), handler)
+	handler = withMessageHook(t.hook, info, handler)
 
 	connectionOpened.WithLabelValues(t.Network()).Inc()
 	connectionsOpen.WithLabelValues(t.Network()).Inc()

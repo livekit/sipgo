@@ -90,12 +90,12 @@ func WithUserAgentIgnoreViaAddr() UserAgentOption {
 }
 
 // MessageHook is called for every message read from a connection, before it is
-// handled. See transport.MessageHook.
+// handled. See transport.MessageFn.
 type MessageHook = transport.MessageFn
 
 // WithUserAgentMessageHook calls h for every message read by the transport
-// layer, with the local address of the socket it arrived on, before the message
-// reaches the transaction layer or any handler.
+// layer, with the connection it arrived on, before the message reaches the
+// transaction layer or any handler.
 func WithUserAgentMessageHook(h MessageHook) UserAgentOption {
 	return func(s *UserAgent) error {
 		s.messageHook = h

@@ -120,14 +120,15 @@ func (t *WSTransport) initConnection(conn net.Conn, addr string, clientSide bool
 		log:        t.log,
 	}
 	t.pool.Add(addr, c)
-	go t.readConnection(c, addr, handler)
+	info := ConnInfo{Local: conn.LocalAddr(), Remote: conn.RemoteAddr(), Dialed: clientSide}
+	go t.readConnection(c, addr, info, handler)
 	return c
 }
 
 // This should performe better to avoid any interface allocation
-func (t *WSTransport) readConnection(conn *WSConnection, raddr string, handler sip.MessageHandler) {
+func (t *WSTransport) readConnection(conn *WSConnection, raddr string, info ConnInfo, handler sip.MessageHandler) {
 	buf := make([]byte, transportBufferSize)
-	handler = withMessageHook(t.hook, conn.LocalAddr(), handler)
+	handler = withMessageHook(t.hook, info, handler)
 
 	connectionOpened.WithLabelValues(t.Network()).Inc()
 	connectionsOpen.WithLabelValues(t.Network()).Inc()

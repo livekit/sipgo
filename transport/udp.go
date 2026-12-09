@@ -143,13 +143,14 @@ func (t *UDPTransport) CreateConnection(laddr Addr, host string, raddr Addr, han
 
 	// Wrap it in reference
 	t.pool.Add(addr, c)
-	go t.readConnectedConnection(c, handler)
+	info := ConnInfo{Local: udpconn.LocalAddr(), Remote: uraddr, Dialed: true, Host: host}
+	go t.readConnectedConnection(c, info, handler)
 	return c, err
 }
 
 func (t *UDPTransport) readConnection(conn *UDPConnection, handler sip.MessageHandler) {
 	buf := make([]byte, transportBufferSize)
-	handler = withMessageHook(t.hook, conn.LocalAddr(), handler)
+	handler = withMessageHook(t.hook, ConnInfo{Local: conn.LocalAddr()}, handler)
 	defer conn.Close()
 	for {
 		num, raddr, err := conn.ReadFrom(buf)
@@ -171,9 +172,9 @@ func (t *UDPTransport) readConnection(conn *UDPConnection, handler sip.MessageHa
 	}
 }
 
-func (t *UDPTransport) readConnectedConnection(conn *UDPConnection, handler sip.MessageHandler) {
+func (t *UDPTransport) readConnectedConnection(conn *UDPConnection, info ConnInfo, handler sip.MessageHandler) {
 	buf := make([]byte, transportBufferSize)
-	handler = withMessageHook(t.hook, conn.LocalAddr(), handler)
+	handler = withMessageHook(t.hook, info, handler)
 	raddr := conn.raddr.String()
 	defer t.pool.CloseAndDelete(t.log, conn, raddr)
 
@@ -202,7 +203,7 @@ func (t *UDPTransport) readConnectedConnection(conn *UDPConnection, handler sip.
 // For now no usage, but leaving here
 func (t *UDPTransport) readUDPConn(conn *net.UDPConn, handler sip.MessageHandler) {
 	buf := make([]byte, transportBufferSize)
-	handler = withMessageHook(t.hook, conn.LocalAddr(), handler)
+	handler = withMessageHook(t.hook, ConnInfo{Local: conn.LocalAddr()}, handler)
 	defer conn.Close()
 
 	for {
