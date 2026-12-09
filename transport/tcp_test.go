@@ -323,7 +323,7 @@ func TestReadConnectionDropsAbandonedMessage(t *testing.T) {
 	local, remote := net.Pipe()
 
 	msgs := make(chan sipgo.Message, 4)
-	tr.initConnection(local, "10.2.2.2:5060", 1, func(msg sipgo.Message) { msgs <- msg })
+	tr.initConnection(local, "10.2.2.2:5060", 1, false, "", func(msg sipgo.Message) { msgs <- msg })
 
 	defer func() {
 		// Close the peer end so the read loop exits on its own, and wait for it
@@ -388,7 +388,7 @@ func TestReadConnectionClosesOnRepeatedAbandonedMessage(t *testing.T) {
 		TCPReadTimeout = prev
 	}()
 
-	tr.initConnection(local, "10.2.2.2:5060", 1, func(sipgo.Message) {})
+	tr.initConnection(local, "10.2.2.2:5060", 1, false, "", func(sipgo.Message) {})
 
 	head := "INVITE sip:bob@example.com SIP/2.0\r\nCall-ID: %s\r\nCSeq: 1 INVITE\r\nMin-SE:"
 	for i, id := range []string{"FIRST", "SECOND"} {
@@ -423,7 +423,7 @@ func TestReadConnectionClosesOnFailedTLSHandshake(t *testing.T) {
 	before := testutil.ToFloat64(closed)
 
 	// The peer never sends a ClientHello.
-	tr.initConnection(tls.Server(local, &tls.Config{}), "10.2.2.2:5061", 1, func(sipgo.Message) {})
+	tr.initConnection(tls.Server(local, &tls.Config{}), "10.2.2.2:5061", 1, false, "", func(sipgo.Message) {})
 
 	require.Eventually(t, func() bool { return tr.pool.Size() == 0 }, 2*time.Second, 5*time.Millisecond,
 		"expected the connection to be closed")
@@ -450,7 +450,7 @@ func TestWriteMsgFailureDropsConnection(t *testing.T) {
 	before := testutil.ToFloat64(closed)
 
 	// The peer never reads, so the write cannot complete.
-	c := tr.initConnection(local, "10.2.2.2:5060", 1, func(sipgo.Message) {})
+	c := tr.initConnection(local, "10.2.2.2:5060", 1, false, "", func(sipgo.Message) {})
 
 	req := sipgo.NewRequest(sipgo.OPTIONS, sipgo.Uri{Scheme: "sip", Host: "10.2.2.2", Port: 5060})
 	err := c.WriteMsg(req)
@@ -505,7 +505,7 @@ func sendChunks(t *testing.T, chunks ...string) ([]string, bool) {
 	local, remote := net.Pipe()
 
 	msgs := make(chan sipgo.Message, len(chunks))
-	tr.initConnection(local, "10.2.2.2:5060", 1, func(msg sipgo.Message) { msgs <- msg })
+	tr.initConnection(local, "10.2.2.2:5060", 1, false, "", func(msg sipgo.Message) { msgs <- msg })
 	defer func() {
 		remote.Close()
 		require.Eventually(t, func() bool { return tr.pool.Size() == 0 }, 2*time.Second, 5*time.Millisecond)
