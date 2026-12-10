@@ -150,7 +150,7 @@ func (t *UDPTransport) CreateConnection(laddr Addr, host string, raddr Addr, han
 
 func (t *UDPTransport) readConnection(conn *UDPConnection, handler sip.MessageHandler) {
 	buf := make([]byte, transportBufferSize)
-	handler = withMessageHook(t.hook, ConnInfo{Local: conn.LocalAddr()}, handler)
+	info := ConnInfo{Local: conn.LocalAddr()}
 	defer conn.Close()
 	for {
 		num, raddr, err := conn.ReadFrom(buf)
@@ -168,13 +168,14 @@ func (t *UDPTransport) readConnection(conn *UDPConnection, handler sip.MessageHa
 			continue
 		}
 
-		t.parseAndHandle(data, raddr.String(), handler)
+		// The socket reads from any peer: report this packet's sender.
+		info.Remote = raddr
+		t.parseAndHandle(data, raddr.String(), info, handler)
 	}
 }
 
 func (t *UDPTransport) readConnectedConnection(conn *UDPConnection, info ConnInfo, handler sip.MessageHandler) {
 	buf := make([]byte, transportBufferSize)
-	handler = withMessageHook(t.hook, info, handler)
 	raddr := conn.raddr.String()
 	defer t.pool.CloseAndDelete(t.log, conn, raddr)
 
@@ -195,7 +196,7 @@ func (t *UDPTransport) readConnectedConnection(conn *UDPConnection, info ConnInf
 			continue
 		}
 
-		t.parseAndHandle(data, raddr, handler)
+		t.parseAndHandle(data, raddr, info, handler)
 	}
 }
 
@@ -203,7 +204,7 @@ func (t *UDPTransport) readConnectedConnection(conn *UDPConnection, info ConnInf
 // For now no usage, but leaving here
 func (t *UDPTransport) readUDPConn(conn *net.UDPConn, handler sip.MessageHandler) {
 	buf := make([]byte, transportBufferSize)
-	handler = withMessageHook(t.hook, ConnInfo{Local: conn.LocalAddr()}, handler)
+	info := ConnInfo{Local: conn.LocalAddr()}
 	defer conn.Close()
 
 	for {
@@ -224,11 +225,14 @@ func (t *UDPTransport) readUDPConn(conn *net.UDPConn, handler sip.MessageHandler
 			continue
 		}
 
-		t.parseAndHandle(data, raddr.String(), handler)
+		info.Remote = raddr
+		t.parseAndHandle(data, raddr.String(), info, handler)
 	}
 }
 
-func (t *UDPTransport) parseAndHandle(data []byte, src string, handler sip.MessageHandler) {
+// parseAndHandle calls the message hook itself, rather than through
+// withMessageHook, so that a listening socket can report each packet's sender.
+func (t *UDPTransport) parseAndHandle(data []byte, src string, info ConnInfo, handler sip.MessageHandler) {
 	// Check is keep alive
 	if len(data) <= 4 {
 		//One or 2 CRLF
@@ -248,6 +252,9 @@ func (t *UDPTransport) parseAndHandle(data []byte, src string, handler sip.Messa
 
 	msg.SetTransport(TransportUDP)
 	msg.SetSource(src)
+	if t.hook != nil {
+		t.hook(msg, info)
+	}
 	handler(msg)
 }
 

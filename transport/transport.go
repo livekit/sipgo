@@ -37,12 +37,12 @@ const (
 )
 
 // ConnInfo describes the connection a message was read from. It is fixed for the
-// connection's life.
+// connection's life, except Remote on a UDP listening socket.
 type ConnInfo struct {
 	// Local is the local address of the socket.
 	Local net.Addr
-	// Remote is the peer's address. It is nil on a UDP socket that isn't
-	// connected, which reads from any peer.
+	// Remote is the peer's address. A UDP listening socket reads from any
+	// peer, so there it is the sender of the packet the message came in.
 	Remote net.Addr
 	// Dialed is true when we created the connection (CreateConnection), and
 	// false when we accepted it or it is a listening socket.

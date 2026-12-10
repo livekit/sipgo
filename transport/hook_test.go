@@ -98,7 +98,7 @@ func TestMessageHookConnInfoTCPDialed(t *testing.T) {
 	require.Equal(t, "sipfe.example.com", info.Host)
 }
 
-// A UDP listener reads from any peer, so it reports no remote address.
+// A UDP listener reads from any peer, so it reports each packet's sender.
 func TestMessageHookConnInfoUDPListener(t *testing.T) {
 	hooks := make(chan ConnInfo, 1)
 	tr := NewUDPTransport(slog.New(slog.NewTextHandler(io.Discard, nil)), sipgo.NewParser())
@@ -116,9 +116,19 @@ func TestMessageHookConnInfoUDPListener(t *testing.T) {
 
 	info := waitConnInfo(t, hooks)
 	require.Equal(t, lis.LocalAddr().String(), info.Local.String())
-	require.Nil(t, info.Remote)
+	require.Equal(t, peer.LocalAddr().String(), info.Remote.String())
 	require.False(t, info.Dialed)
 	require.Empty(t, info.Host)
+
+	// A second peer on the same socket is reported as itself.
+	peer2, err := net.Dial("udp", lis.LocalAddr().String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = peer2.Close() })
+	_, err = peer2.Write(hookTestMessage("udp-listener-2"))
+	require.NoError(t, err)
+
+	info = waitConnInfo(t, hooks)
+	require.Equal(t, peer2.LocalAddr().String(), info.Remote.String())
 }
 
 // A UDP connection we created is reported as dialed, to its peer and host.
