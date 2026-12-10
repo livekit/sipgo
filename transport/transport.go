@@ -36,18 +36,33 @@ const (
 	TransportFixedLengthMessage uint16 = 0
 )
 
-// MessageFn is called for every message read from a connection, before the
-// message is handled. local is the local address of the socket the message
-// arrived on.
-type MessageFn func(msg sip.Message, local net.Addr)
+// ConnInfo describes the connection a message was read from. It is fixed for the
+// connection's life, except Remote on a UDP listening socket.
+type ConnInfo struct {
+	// Local is the local address of the socket.
+	Local net.Addr
+	// Remote is the peer's address. A UDP listening socket reads from any
+	// peer, so there it is the sender of the packet the message came in.
+	Remote net.Addr
+	// Dialed is true when we created the connection (CreateConnection), and
+	// false when we accepted it or it is a listening socket.
+	Dialed bool
+	// Host is the host a dialed connection was created for, if any, e.g. the
+	// TLS server name. It is empty otherwise.
+	Host string
+}
 
-// withMessageHook returns handler, preceded by hook for messages read on local.
-func withMessageHook(hook MessageFn, local net.Addr, handler sip.MessageHandler) sip.MessageHandler {
+// MessageFn is called for every message read from a connection, before the
+// message is handled, with the connection it was read from.
+type MessageFn func(msg sip.Message, conn ConnInfo)
+
+// withMessageHook returns handler, preceded by hook for messages read on conn.
+func withMessageHook(hook MessageFn, conn ConnInfo, handler sip.MessageHandler) sip.MessageHandler {
 	if hook == nil {
 		return handler
 	}
 	return func(msg sip.Message) {
-		hook(msg, local)
+		hook(msg, conn)
 		handler(msg)
 	}
 }
