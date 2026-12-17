@@ -118,6 +118,7 @@ func (txl *Layer) handleRequest(req *sip.Request) {
 	}
 
 	tx = NewServerTx(key, req, conn, txl.log)
+	tx.OnTerminate(txl.serverTxTerminate)
 
 	if err := tx.Init(); err != nil {
 		txl.log.Error("Server tx init failed", "err", err)
@@ -125,7 +126,6 @@ func (txl *Layer) handleRequest(req *sip.Request) {
 	}
 	// put tx to store, to match retransmitting requests later
 	txl.serverTransactions.put(tx.Key(), tx)
-	tx.OnTerminate(txl.serverTxTerminate)
 
 	txl.reqHandler(tx.log, req, tx)
 }

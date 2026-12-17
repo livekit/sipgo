@@ -474,6 +474,9 @@ func (c *TCPConnection) Write(b []byte) (n int, err error) {
 }
 
 func (c *TCPConnection) WriteMsg(msg sip.Message) error {
+	if err := sip.ValidateMessage(msg); err != nil {
+		return err
+	}
 	buf := bufPool.Get().(*bytes.Buffer)
 	defer bufPool.Put(buf)
 	buf.Reset()

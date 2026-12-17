@@ -369,6 +369,9 @@ func (c *UDPConnection) WriteTo(b []byte, addr net.Addr) (n int, err error) {
 }
 
 func (c *UDPConnection) WriteMsg(msg sip.Message) error {
+	if err := sip.ValidateMessage(msg); err != nil {
+		return err
+	}
 	buf := bufPool.Get().(*bytes.Buffer)
 	defer bufPool.Put(buf)
 	buf.Reset()
