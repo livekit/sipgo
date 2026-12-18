@@ -151,15 +151,6 @@ func (l *Layer) handleMessage(msg sip.Message) {
 	// 18.1.2 Receiving Responses
 	// States that transport should find transaction and if not, it should still forward message to core
 	// l.handler(msg)
-
-	if err := sip.ValidateMessage(msg); err != nil {
-		attrs := []any{"err", err, "src", msg.Source(), "transport", msg.Transport()}
-		if id := msg.CallID(); id != nil {
-			attrs = append(attrs, "sipCallID", id.Value())
-		}
-		invalidMessagesDropped.WithLabelValues(sip.ASCIIToLower(msg.Transport())).Inc()
-		return
-	}
 	for _, h := range l.handlers {
 		h(msg)
 	}

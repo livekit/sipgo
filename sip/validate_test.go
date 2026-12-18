@@ -3,6 +3,7 @@ package sip
 import (
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 )
 
@@ -32,6 +33,15 @@ func TestValidateMessage(t *testing.T) {
 				return
 			}
 			require.ErrorIs(t, err, ErrInvalidMessage)
+		})
+		t.Run(tc.name+" soft", func(t *testing.T) {
+			counter := invalidMessages.WithLabelValues()
+			want := testutil.ToFloat64(counter)
+			if tc.invalid {
+				want++
+			}
+			SoftValidateMessage(nil, tc.msg)
+			require.Equal(t, want, testutil.ToFloat64(counter))
 		})
 	}
 }
