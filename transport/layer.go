@@ -19,7 +19,14 @@ import (
 
 var (
 	ErrNetworkNotSuported = errors.New("protocol not supported")
+
+	// ErrDestinationRefused is returned when a RequestFilter refuses a request.
+	ErrDestinationRefused = errors.New("sip: destination refused")
 )
+
+// RequestFilter is called for every request before it is sent. A non-nil error
+// stops the request before any connection is made or reused.
+type RequestFilter func(req *sip.Request, network string, raddr netip.AddrPort) error
 
 // srvLabels returns the SRV service and protocol labels for a transport.
 // RFC 3263 4.1 covers udp, tcp and tls; RFC 7118 6 covers ws and wss. The secure
@@ -74,6 +81,8 @@ type Layer struct {
 
 	// dials holds the dials in progress, keyed by network and remote address.
 	dials singleflight.Group
+
+	requestFilter RequestFilter
 }
 
 // NewLayer creates transport layer.
@@ -123,6 +132,12 @@ func (l *Layer) SetMessageHook(h MessageFn) {
 	l.tls.hook = h
 	l.ws.hook = h
 	l.wss.hook = h
+}
+
+// SetRequestFilter sets a filter called for every request before it is sent.
+// See RequestFilter.
+func (l *Layer) SetRequestFilter(f RequestFilter) {
+	l.requestFilter = f
 }
 
 // OnMessage is main function which will be called on any new message by transport layer
@@ -350,6 +365,17 @@ func (l *Layer) ClientRequestConnection(req *sip.Request) (c Connection, err err
 		}
 		// Save destination in request to avoid repeated resolving
 		req.SetDestination(raddr.String())
+	}
+
+	if l.requestFilter != nil {
+		ip, ok := netip.AddrFromSlice(raddr.IP)
+		if !ok {
+			return nil, fmt.Errorf("%w: invalid address", ErrDestinationRefused)
+		}
+		dst := netip.AddrPortFrom(ip.Unmap(), uint16(raddr.Port))
+		if err := l.requestFilter(req, network, dst); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrDestinationRefused, err)
+		}
 	}
 
 	// Now use Via header to determine our local address

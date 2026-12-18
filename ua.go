@@ -24,6 +24,7 @@ type UserAgent struct {
 
 	ignoreViaAddr bool
 	messageHook   transport.MessageFn
+	requestFilter transport.RequestFilter
 }
 
 type UserAgentOption func(s *UserAgent) error
@@ -103,6 +104,18 @@ func WithUserAgentMessageHook(h MessageHook) UserAgentOption {
 	}
 }
 
+type RequestFilter = transport.RequestFilter
+
+// WithUserAgentRequestFilter calls f for every request before it is sent, with
+// the resolved address it would be sent to. If f returns an error, the request
+// is not sent and the error wraps transport.ErrDestinationRefused.
+func WithUserAgentRequestFilter(f RequestFilter) UserAgentOption {
+	return func(s *UserAgent) error {
+		s.requestFilter = f
+		return nil
+	}
+}
+
 // NewUA creates User Agent
 // User Agent will create transport and transaction layer
 // Check options for customizing user agent
@@ -133,6 +146,9 @@ func NewUA(options ...UserAgentOption) (*UserAgent, error) {
 	ua.tp = transport.NewLayer(ua.log, ua.dnsResolver, sipgo.NewParser(), ua.tcpConfig, ua.tlsConfig)
 	if ua.messageHook != nil {
 		ua.tp.SetMessageHook(ua.messageHook)
+	}
+	if ua.requestFilter != nil {
+		ua.tp.SetRequestFilter(ua.requestFilter)
 	}
 	ua.tx = transaction.NewLayer(ua.log, ua.tp)
 	if ua.ignoreViaAddr {
