@@ -31,6 +31,13 @@ var (
 		Help:      "Stream parsers reset without closing the connection, by reason",
 	}, []string{"transport", "reason"})
 
+	invalidMessagesDropped = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "sipgo",
+		Subsystem: "transport",
+		Name:      "invalid_messages_dropped_total",
+		Help:      "Received messages dropped for CR or LF in the start line or a header",
+	}, []string{"transport"})
+
 	connectionOpened = promauto.NewCounterVec(prometheus.CounterOpts{
 		Namespace: "sipgo",
 		Subsystem: "transport",

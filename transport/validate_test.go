@@ -18,7 +18,7 @@ func validateTestRequest(dst string, injected bool) *sipgo.Request {
 	req := sipgo.NewRequest(sipgo.OPTIONS, sipgo.Uri{Scheme: "sip", Host: "127.0.0.1"})
 	callID := "validate"
 	if injected {
-		callID += "\nX-Injected: 1"
+		callID += "\nX-Bad: 1"
 	}
 	req.AppendHeader(sipgo.NewHeader("Call-ID", callID))
 	if dst != "" {
@@ -53,7 +53,7 @@ func TestWriteMsgValidatesTCP(t *testing.T) {
 	select {
 	case data := <-got:
 		require.True(t, strings.HasPrefix(data, "OPTIONS sip:127.0.0.1 SIP/2.0\r\n"), data)
-		require.NotContains(t, data, "X-Injected")
+		require.NotContains(t, data, "X-Bad")
 	case <-time.After(2 * time.Second):
 		t.Fatal("valid message not written")
 	}
@@ -88,7 +88,7 @@ func TestWriteMsgValidatesUDP(t *testing.T) {
 	require.NoError(t, peer.SetReadDeadline(time.Now().Add(2*time.Second)))
 	n, _, err := peer.ReadFrom(buf)
 	require.NoError(t, err)
-	require.NotContains(t, string(buf[:n]), "X-Injected", "the invalid message must not be sent")
+	require.NotContains(t, string(buf[:n]), "X-Bad", "the invalid message must not be sent")
 }
 
 func TestWriteMsgValidatesWS(t *testing.T) {
@@ -100,4 +100,82 @@ func TestWriteMsgValidatesWS(t *testing.T) {
 	c := tr.initConnection(local, "10.2.2.2:5060", false, 1, func(sipgo.Message) {})
 
 	require.ErrorIs(t, c.WriteMsg(validateTestRequest("", true)), sip.ErrInvalidMessage)
+}
+
+// rawOptions is an OPTIONS request as a peer would send it, with from as the
+// From display name.
+func rawOptions(callID, from string) string {
+	return "OPTIONS sip:127.0.0.1 SIP/2.0\r\n" +
+		"Via: SIP/2.0/UDP 127.0.0.1:5070;branch=z9hG4bK." + callID + "\r\n" +
+		"From: \"" + from + "\" <sip:peer@127.0.0.1>;tag=1\r\n" +
+		"To: <sip:127.0.0.1>\r\n" +
+		"Call-ID: " + callID + "\r\n" +
+		"CSeq: 1 OPTIONS\r\n" +
+		"Content-Length: 0\r\n\r\n"
+}
+
+// The parser ends lines at CR only, so a bare LF reaches a header value.
+func TestParserKeepsBareLF(t *testing.T) {
+	msg, err := sipgo.NewParser().ParseSIP([]byte(rawOptions("bare-lf", "a\nb")))
+	require.NoError(t, err)
+	require.ErrorIs(t, sip.ValidateMessage(msg), sip.ErrInvalidMessage)
+}
+
+// receiveTestLayer returns a layer serving transport on a local listener, the
+// messages it delivers, and a connection to it.
+func receiveTestLayer(t *testing.T, transport string) (<-chan sip.Message, net.Conn) {
+	l := NewLayer(validateTestLogger(), net.DefaultResolver, sipgo.NewParser(), nil, nil)
+	t.Cleanup(func() { _ = l.Close() })
+	got := make(chan sip.Message, 10)
+	l.OnMessage(func(msg sip.Message) { got <- msg })
+
+	var addr string
+	switch transport {
+	case "udp":
+		lis, err := net.ListenPacket("udp", "127.0.0.1:0")
+		require.NoError(t, err)
+		go l.ServeUDP(lis)
+		addr = lis.LocalAddr().String()
+	case "tcp":
+		lis, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		go l.ServeTCP(lis)
+		addr = lis.Addr().String()
+	}
+	conn, err := net.Dial(transport, addr)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	return got, conn
+}
+
+// An invalid message is dropped and the next one is still delivered. On a
+// stream, both arrive in one write, so the invalid one is consumed whole.
+func TestLayerDropsInvalidMessage(t *testing.T) {
+	for _, transport := range []string{"udp", "tcp"} {
+		t.Run(transport, func(t *testing.T) {
+			got, conn := receiveTestLayer(t, transport)
+			invalid, valid := rawOptions("invalid", "a\nX-Bad: 1"), rawOptions("valid", "a")
+			if transport == "tcp" {
+				_, err := conn.Write([]byte(invalid + valid))
+				require.NoError(t, err)
+			} else {
+				_, err := conn.Write([]byte(invalid))
+				require.NoError(t, err)
+				_, err = conn.Write([]byte(valid))
+				require.NoError(t, err)
+			}
+
+			select {
+			case msg := <-got:
+				require.Equal(t, "valid", msg.(*sip.Request).CallID().Value())
+			case <-time.After(2 * time.Second):
+				t.Fatal("valid message not delivered")
+			}
+			select {
+			case msg := <-got:
+				t.Fatalf("unexpected message delivered: %s", msg.(*sip.Request).CallID().Value())
+			case <-time.After(50 * time.Millisecond):
+			}
+		})
+	}
 }

@@ -19,11 +19,11 @@ func TestValidateMessage(t *testing.T) {
 	}{
 		{name: "valid request", msg: newReq("alice", "value")},
 		{name: "CRLF in header", msg: newReq("alice", "value\r\nBYE sip:x SIP/2.0"), invalid: true},
-		{name: "bare LF in header", msg: newReq("alice", "value\nX-Injected: 1"), invalid: true},
-		{name: "bare CR in header", msg: newReq("alice", "value\rX-Injected: 1"), invalid: true},
-		{name: "CRLF in request URI", msg: newReq("alice\r\nX-Injected: 1", "value"), invalid: true},
+		{name: "bare LF in header", msg: newReq("alice", "value\nX-Bad: 1"), invalid: true},
+		{name: "bare CR in header", msg: newReq("alice", "value\rX-Bad: 1"), invalid: true},
+		{name: "CRLF in request URI", msg: newReq("alice\r\nX-Bad: 1", "value"), invalid: true},
 		{name: "valid response", msg: NewResponseFromRequest(newReq("alice", "value"), StatusOK, "OK", nil)},
-		{name: "CRLF in reason", msg: NewResponseFromRequest(newReq("alice", "value"), StatusOK, "OK\r\nX-Injected: 1", nil), invalid: true},
+		{name: "CRLF in reason", msg: NewResponseFromRequest(newReq("alice", "value"), StatusOK, "OK\r\nX-Bad: 1", nil), invalid: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := ValidateMessage(tc.msg)
