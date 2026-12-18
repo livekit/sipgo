@@ -763,3 +763,83 @@ func TestClientRequestConnectionSharesDialError(t *testing.T) {
 		require.ErrorIs(t, errs[i], dialErr)
 	}
 }
+
+func filterLayer(t *testing.T, d *fakeDNS, tr *dialCountingTransport, f RequestFilter) *Layer {
+	t.Helper()
+	l := newTestLayer(t, d)
+	l.transports["tcp"] = tr
+	l.SetRequestFilter(f)
+	return l
+}
+
+func newFilterTestRequest(host string, port int) *sipgo.Request {
+	req := newTestRequest(host, port)
+	req.SetTransport("TCP")
+	return req
+}
+
+func TestRequestFilterRefusesResolvedAddress(t *testing.T) {
+	d := newFakeDNS(t, map[string][]string{"internal.example.com": {"127.0.0.1"}}, nil)
+	tr := &dialCountingTransport{pool: NewConnectionPool(), release: make(chan struct{})}
+	close(tr.release)
+	refused := errors.New("loopback")
+	var got netip.AddrPort
+	l := filterLayer(t, d, tr, func(req *sip.Request, network string, raddr netip.AddrPort) error {
+		require.Equal(t, "tcp", network)
+		got = raddr
+		if raddr.Addr().IsLoopback() {
+			return refused
+		}
+		return nil
+	})
+
+	_, err := l.ClientRequestConnection(newFilterTestRequest("internal.example.com", 2019))
+	require.ErrorIs(t, err, ErrDestinationRefused)
+	require.ErrorIs(t, err, refused)
+	require.Equal(t, netip.MustParseAddrPort("127.0.0.1:2019"), got)
+	require.Zero(t, tr.dials.Load())
+
+	c, err := l.ClientRequestConnection(newFilterTestRequest("192.0.2.10", 5060))
+	require.NoError(t, err)
+	require.NotNil(t, c)
+	require.EqualValues(t, 1, tr.dials.Load())
+}
+
+// An IPv4-mapped IPv6 address reaches the filter as plain IPv4.
+func TestRequestFilterUnmapsIPv4(t *testing.T) {
+	tr := &dialCountingTransport{pool: NewConnectionPool(), release: make(chan struct{})}
+	close(tr.release)
+	var got netip.AddrPort
+	l := filterLayer(t, newFakeDNS(t, nil, nil), tr, func(_ *sip.Request, _ string, raddr netip.AddrPort) error {
+		got = raddr
+		return errors.New("refused")
+	})
+
+	_, err := l.ClientRequestConnection(newFilterTestRequest("[::ffff:127.0.0.1]", 5060))
+	require.ErrorIs(t, err, ErrDestinationRefused)
+	require.True(t, got.Addr().Is4(), got.String())
+	require.True(t, got.Addr().IsLoopback())
+}
+
+// A pooled connection to a refused address is not reused.
+func TestRequestFilterAppliesToReusedConnection(t *testing.T) {
+	tr := &dialCountingTransport{pool: NewConnectionPool(), release: make(chan struct{})}
+	close(tr.release)
+	refuse := false
+	l := filterLayer(t, newFakeDNS(t, nil, nil), tr, func(*sip.Request, string, netip.AddrPort) error {
+		if refuse {
+			return errors.New("refused")
+		}
+		return nil
+	})
+	l.ConnectionReuse = true
+
+	_, err := l.ClientRequestConnection(newFilterTestRequest("192.0.2.10", 5060))
+	require.NoError(t, err)
+	require.NotNil(t, tr.pool.Get("192.0.2.10:5060"))
+
+	refuse = true
+	_, err = l.ClientRequestConnection(newFilterTestRequest("192.0.2.10", 5060))
+	require.ErrorIs(t, err, ErrDestinationRefused)
+	require.EqualValues(t, 1, tr.dials.Load())
+}
