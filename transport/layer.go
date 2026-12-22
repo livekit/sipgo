@@ -26,7 +26,11 @@ var (
 
 // RequestFilter is called for every request before it is sent. A non-nil error
 // stops the request before any connection is made or reused.
-type RequestFilter func(req *sip.Request, network string, raddr netip.AddrPort) error
+//
+// raddr is the resolved address. req.Destination() is the target before this
+// lookup, which may already be an IP: ACK, BYE and CANCEL reuse the address
+// their INVITE resolved to.
+type RequestFilter func(req *sip.Request, network string, raddr Addr) error
 
 // srvLabels returns the SRV service and protocol labels for a transport.
 // RFC 3263 4.1 covers udp, tcp and tls; RFC 7118 6 covers ws and wss. The secure
@@ -350,7 +354,8 @@ func (l *Layer) ClientRequestConnection(req *sip.Request) (c Connection, err err
 		IP:   net.ParseIP(host),
 		Port: port,
 	}
-	if raddr.IP == nil {
+	resolved := raddr.IP == nil
+	if resolved {
 		// TODO: how to cache this address, for example reusing in dialog routing
 		// A port set on the target was chosen deliberately, so SRV must not
 		// replace it (RFC 3263 4.2).
@@ -363,19 +368,17 @@ func (l *Layer) ClientRequestConnection(req *sip.Request) (c Connection, err err
 		if err != nil {
 			return nil, err
 		}
-		// Save destination in request to avoid repeated resolving
-		req.SetDestination(raddr.String())
 	}
 
 	if l.requestFilter != nil {
-		ip, ok := netip.AddrFromSlice(raddr.IP)
-		if !ok {
-			return nil, fmt.Errorf("%w: invalid address", ErrDestinationRefused)
-		}
-		dst := netip.AddrPortFrom(ip.Unmap(), uint16(raddr.Port))
-		if err := l.requestFilter(req, network, dst); err != nil {
+		if err := l.requestFilter(req, network, raddr); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrDestinationRefused, err)
 		}
+	}
+
+	if resolved {
+		// Save destination in request to avoid repeated resolving
+		req.SetDestination(raddr.String())
 	}
 
 	// Now use Via header to determine our local address

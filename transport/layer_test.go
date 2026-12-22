@@ -783,11 +783,11 @@ func TestRequestFilterRefusesResolvedAddress(t *testing.T) {
 	tr := &dialCountingTransport{pool: NewConnectionPool(), release: make(chan struct{})}
 	close(tr.release)
 	refused := errors.New("loopback")
-	var got netip.AddrPort
-	l := filterLayer(t, d, tr, func(req *sip.Request, network string, raddr netip.AddrPort) error {
+	var got Addr
+	l := filterLayer(t, d, tr, func(req *sip.Request, network string, raddr Addr) error {
 		require.Equal(t, "tcp", network)
 		got = raddr
-		if raddr.Addr().IsLoopback() {
+		if raddr.IP.IsLoopback() {
 			return refused
 		}
 		return nil
@@ -796,7 +796,7 @@ func TestRequestFilterRefusesResolvedAddress(t *testing.T) {
 	_, err := l.ClientRequestConnection(newFilterTestRequest("internal.example.com", 2019))
 	require.ErrorIs(t, err, ErrDestinationRefused)
 	require.ErrorIs(t, err, refused)
-	require.Equal(t, netip.MustParseAddrPort("127.0.0.1:2019"), got)
+	require.Equal(t, "127.0.0.1:2019", got.String())
 	require.Zero(t, tr.dials.Load())
 
 	c, err := l.ClientRequestConnection(newFilterTestRequest("192.0.2.10", 5060))
@@ -805,20 +805,39 @@ func TestRequestFilterRefusesResolvedAddress(t *testing.T) {
 	require.EqualValues(t, 1, tr.dials.Load())
 }
 
-// An IPv4-mapped IPv6 address reaches the filter as plain IPv4.
-func TestRequestFilterUnmapsIPv4(t *testing.T) {
+// The filter sees the original host. The request has the resolved address after.
+func TestRequestFilterSeesOriginalDestination(t *testing.T) {
+	d := newFakeDNS(t, map[string][]string{"pbx.example.com": {"192.0.2.10"}}, nil)
 	tr := &dialCountingTransport{pool: NewConnectionPool(), release: make(chan struct{})}
 	close(tr.release)
-	var got netip.AddrPort
-	l := filterLayer(t, newFakeDNS(t, nil, nil), tr, func(_ *sip.Request, _ string, raddr netip.AddrPort) error {
+	var dest, resolved string
+	l := filterLayer(t, d, tr, func(req *sip.Request, _ string, raddr Addr) error {
+		dest, resolved = req.Destination(), raddr.String()
+		return nil
+	})
+
+	req := newFilterTestRequest("pbx.example.com", 5060)
+	_, err := l.ClientRequestConnection(req)
+	require.NoError(t, err)
+	require.Equal(t, "pbx.example.com:5060", dest)
+	require.Equal(t, "192.0.2.10:5060", resolved)
+	require.Equal(t, "192.0.2.10:5060", req.Destination())
+}
+
+// An IPv4-mapped IPv6 address cannot hide an IPv4 one from the filter.
+func TestRequestFilterMappedIPv4(t *testing.T) {
+	tr := &dialCountingTransport{pool: NewConnectionPool(), release: make(chan struct{})}
+	close(tr.release)
+	var got Addr
+	l := filterLayer(t, newFakeDNS(t, nil, nil), tr, func(_ *sip.Request, _ string, raddr Addr) error {
 		got = raddr
 		return errors.New("refused")
 	})
 
 	_, err := l.ClientRequestConnection(newFilterTestRequest("[::ffff:127.0.0.1]", 5060))
 	require.ErrorIs(t, err, ErrDestinationRefused)
-	require.True(t, got.Addr().Is4(), got.String())
-	require.True(t, got.Addr().IsLoopback())
+	require.Equal(t, "127.0.0.1:5060", got.String())
+	require.True(t, got.IP.IsLoopback())
 }
 
 // A pooled connection to a refused address is not reused.
@@ -826,7 +845,7 @@ func TestRequestFilterAppliesToReusedConnection(t *testing.T) {
 	tr := &dialCountingTransport{pool: NewConnectionPool(), release: make(chan struct{})}
 	close(tr.release)
 	refuse := false
-	l := filterLayer(t, newFakeDNS(t, nil, nil), tr, func(*sip.Request, string, netip.AddrPort) error {
+	l := filterLayer(t, newFakeDNS(t, nil, nil), tr, func(*sip.Request, string, Addr) error {
 		if refuse {
 			return errors.New("refused")
 		}
