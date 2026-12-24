@@ -41,12 +41,13 @@ func ValidateMessage(m Message) error {
 	return nil
 }
 
-// SoftValidateMessage validates m like ValidateMessage, but only logs a warning
-// and counts the message if it is invalid.
-func SoftValidateMessage(log *slog.Logger, m Message) {
+// ValidateOutgoingMessage validates m like ValidateMessage, and also logs a
+// warning and counts the message if it is invalid. An invalid message must not
+// be sent.
+func ValidateOutgoingMessage(log *slog.Logger, m Message) error {
 	err := ValidateMessage(m)
 	if err == nil {
-		return
+		return nil
 	}
 	if log == nil {
 		log = slog.Default()
@@ -60,6 +61,7 @@ func SoftValidateMessage(log *slog.Logger, m Message) {
 	}
 	log.Warn("invalid SIP message", attrs...)
 	invalidMessages.WithLabelValues().Inc()
+	return err
 }
 
 func wrapInvalidMessageErr(err error) error {

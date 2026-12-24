@@ -270,3 +270,42 @@ func TestIgnoreViaAddrMatchesInvite(t *testing.T) {
 		})
 	}
 }
+
+// A request refused as invalid returns an error and releases its reference to a
+// connection that other requests are still using.
+func TestInvalidRequestReleasesConnection(t *testing.T) {
+	log := discardLog()
+	tpl := transport.NewLayer(log, nil, sip.NewParser(), nil, nil)
+	defer tpl.Close()
+	txl := NewLayer(log, tpl)
+
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer lis.Close()
+	go tpl.ServeTCP(lis)
+
+	client, err := net.Dial("tcp", lis.Addr().String())
+	require.NoError(t, err)
+	defer client.Close()
+
+	addr := client.LocalAddr().String()
+	var conn transport.Connection
+	require.Eventually(t, func() bool {
+		conn, _ = tpl.GetConnection("tcp", addr)
+		return conn != nil
+	}, time.Second, 5*time.Millisecond)
+	defer conn.TryClose()
+	before := conn.Ref(0)
+
+	req := testRequest(lksip.INVITE, lksip.GenerateBranch())
+	req.Recipient.User = "+15555550100\n"
+	req.SetDestination(addr)
+	_, err = txl.Request(req)
+	require.ErrorIs(t, err, lksip.ErrInvalidMessage)
+	require.Equal(t, before, conn.Ref(0))
+
+	key, err := MakeClientTxKey(req)
+	require.NoError(t, err)
+	_, ok := txl.getClientTx(key)
+	require.False(t, ok)
+}

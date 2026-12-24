@@ -214,7 +214,7 @@ func (txl *Layer) Request(req *sip.Request) (*ClientTx, error) {
 	txl.clientTransactions.put(tx.Key(), tx)
 
 	if err := tx.Init(); err != nil {
-		txl.clientTxTerminate(tx.key) //Force termination here
+		tx.Terminate() // Also releases the connection reference.
 		return nil, err
 	}
 
