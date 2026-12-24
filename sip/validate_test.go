@@ -34,13 +34,18 @@ func TestValidateMessage(t *testing.T) {
 			}
 			require.ErrorIs(t, err, ErrInvalidMessage)
 		})
-		t.Run(tc.name+" soft", func(t *testing.T) {
+		t.Run(tc.name+" outgoing", func(t *testing.T) {
 			counter := invalidMessages.WithLabelValues()
 			want := testutil.ToFloat64(counter)
 			if tc.invalid {
 				want++
 			}
-			SoftValidateMessage(nil, tc.msg)
+			err := ValidateOutgoingMessage(nil, tc.msg)
+			if tc.invalid {
+				require.ErrorIs(t, err, ErrInvalidMessage)
+			} else {
+				require.NoError(t, err)
+			}
 			require.Equal(t, want, testutil.ToFloat64(counter))
 		})
 	}
